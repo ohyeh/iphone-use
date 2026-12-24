@@ -106,6 +106,16 @@ enum Routes {
     private static func point(
         _ body: [String: Any], _ xKey: String, _ yKey: String, on device: Device
     ) throws -> (Double, Double) {
+        let (x, y) = try fraction(body, xKey, yKey, on: device)
+        guard (0...1).contains(x), (0...1).contains(y) else {
+            throw DeviceError("\(xKey) and \(yKey) must be inside the screen")
+        }
+        return (x, y)
+    }
+
+    private static func fraction(
+        _ body: [String: Any], _ xKey: String, _ yKey: String, on device: Device
+    ) throws -> (Double, Double) {
         guard let x = number(body[xKey]), let y = number(body[yKey]) else {
             throw DeviceError("\(xKey) and \(yKey) are required")
         }

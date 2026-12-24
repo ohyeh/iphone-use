@@ -84,8 +84,6 @@ final class Screen: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                     data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
                     space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
             else { return false }
-            context.translateBy(x: 0, y: CGFloat(h))
-            context.scaleBy(x: 1, y: -1)
             context.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
             return true
         }

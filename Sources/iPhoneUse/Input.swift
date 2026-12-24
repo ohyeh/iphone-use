@@ -33,14 +33,16 @@ final class Input {
         try queue.sync {
             try approach(from.0, from.1, screen: screen)
             button(down: true)
+            defer {
+                button(down: false)
+                pause(step)
+            }
             pause(step)
             let steps = max(2, Int(duration / step))
             for i in 1...steps {
                 let t = Double(i) / Double(steps)
                 try approach(from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t, screen: screen)
             }
-            button(down: false)
-            pause(step)
         }
     }
 
