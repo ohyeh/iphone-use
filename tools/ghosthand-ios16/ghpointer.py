@@ -6,19 +6,23 @@ distance d really moves CURVE(d).
   ghpointer.py setup UDID        write the pointer row ghosthand cannot calibrate itself (once)
   ghpointer.py LEASE tap X Y     tap the real screen point X,Y
   ghpointer.py LEASE move X Y    move there without a click (sends one wheel tick)
+  ghpointer.py LEASE swipe X Y DX DY   quick finger swipe, for example 187 500 0 -300
+  ghpointer.py LEASE copy TEXT   put any text on the clipboard; then `ghosthand key cmd+v`
 
-Between commands the pointer position is kept in a temp file, one per lease.
-Not solved: swipe and drag. Text input is US-ASCII only (a ghosthand limit).
+The pointer position is kept in ~/.ghosthand/ghpointer.json between commands.
+`copy` opens Safari, so go back to the target app before you paste.
 """
-import json, math, os, sqlite3, subprocess, sys, tempfile, time
+import json, math, os, sqlite3, subprocess, sys, time, urllib.parse
 
 DB = os.path.expanduser("~/.ghosthand/state.db")
+LOCK = os.path.expanduser("~/.ghosthand/daemon.lock")   # rewritten when the daemon starts
+STATE = os.path.expanduser("~/.ghosthand/ghpointer.json")
 REPORT_MAP = "classic-365690913f841e99"  # FNV-1a of the HID report map in ghosthand 0.14.0
 
 # sent distance -> real distance, points. iPhone 8, iOS 16.7.16, measured 2026-12-24.
 CURVE = [(0, 0), (20, 17.5), (40, 39), (60, 71), (80, 106), (100, 132), (120, 165),
          (140, 191), (160, 214), (180, 250), (200, 273), (240, 333), (480, 693)]
-IDLE = 60  # ghosthand homes the pointer to the corner after this many idle seconds
+IDLE = 60  # ghosthand itself homes the pointer to the corner after this many idle seconds
 
 
 def _interp(x, table):
@@ -31,6 +35,16 @@ def _interp(x, table):
 class Pointer:
     def __init__(self, lease):
         self.lease, self.sent, self.real, self.last = lease, (0.0, 0.0), (0.0, 0.0), None
+        if os.path.exists(STATE):
+            with open(STATE) as f:
+                self.sent, self.real, self.last = json.load(f)
+            if os.path.getmtime(LOCK) > self.last:  # a new daemon homes on the first input
+                self.last = 0
+
+    def _save(self):
+        self.last = time.time()
+        with open(STATE, "w") as f:
+            json.dump([self.sent, self.real, self.last], f)
 
     def gh(self, *args):
         r = subprocess.run(["ghosthand", *map(str, args), "-l", self.lease],
@@ -40,9 +54,11 @@ class Pointer:
         return r.stdout
 
     def home(self):
-        """Stay idle until ghosthand homes the pointer to the corner on the next input."""
-        time.sleep(IDLE + 3 if self.last is None else max(0, IDLE + 3 - (time.time() - self.last)))
-        self.sent = self.real = (0.0, 0.0)
+        """Push the pointer into the top-left corner, from anywhere. Sends two wheel ticks."""
+        for x, y in ((370, 660), (1, 1)):     # the second push is longer than the screen
+            self.gh("scroll", "down", 1, "--at", f"{x},{y}")
+            time.sleep(.2)                    # iOS drops moves right after an edge
+        self.sent, self.real = (1.0, 1.0), (0.0, 0.0)
 
     def _send(self, x, y):
         dx, dy = x - self.real[0], y - self.real[1]
@@ -67,14 +83,38 @@ class Pointer:
     def tap(self, x, y):
         to = self._aim(x, y)
         self.gh("tap", *to)
-        self.last = time.time()
+        self._save()
         return to
+
+    def swipe(self, x, y, dx, dy):
+        """Quick finger swipe from the real point X,Y. Lists keep rolling a little after it."""
+        self.move(x, y)
+        time.sleep(.2)
+        x, y = self.sent
+        k = 1 / 1.45                          # 80 ms swipes move about 1.45 times the sent length
+        to = max(1, min(373, round(x + dx * k))), max(1, min(665, round(y + dy * k)))
+        self.gh("swipe", round(x), round(y), *to, "--duration", 80)
+        self._save()
+        self.last = 0                         # position unknown now: home before the next move
+        with open(STATE, "w") as f:
+            json.dump([self.sent, self.real, 0], f)
+
+    def copy(self, text):
+        """Put any text on the iPhone clipboard through a Safari page. Then paste with cmd+v."""
+        def key(k, wait):
+            self.gh("key", k)
+            time.sleep(wait)
+        key("home", 1); key("cmd+space", 1.2); key("cmd+a", .1); key("backspace", .2)
+        self.gh("type", "Safari"); time.sleep(1); key("enter", 2); key("cmd+t", 1); key("cmd+l", .8)
+        url = "data:text/plain;charset=utf-8," + urllib.parse.quote(text, safe="")
+        self.gh("type", url + "#end"); time.sleep(.6); key("enter", 4)
+        key("cmd+a", .6); key("cmd+c", .8); key("cmd+w", .5)
 
     def move(self, x, y, wheel="down"):
         """Move without a click. Costs one wheel tick at the new spot."""
         to = self._aim(x, y)
         self.gh("scroll", wheel, 1, "--at", f"{to[0]},{to[1]}")
-        self.last = time.time()
+        self._save()
         return to
 
 
@@ -88,17 +128,11 @@ def setup(udid):
 def main(argv):
     if len(argv) == 2 and argv[0] == "setup":
         return setup(argv[1])
-    if len(argv) != 4 or argv[1] not in ("tap", "move"):
+    count = {"tap": 2, "move": 2, "swipe": 4, "copy": 1}
+    if len(argv) < 2 or len(argv) - 2 != count.get(argv[1]):
         sys.exit(__doc__)
-    lease, action, x, y = argv
-    path = os.path.join(tempfile.gettempdir(), "ghpointer-" + lease.replace(":", "-") + ".json")
-    p = Pointer(lease)
-    if os.path.exists(path):
-        with open(path) as f:
-            p.sent, p.real, p.last = json.load(f)
-    getattr(p, action)(float(x), float(y))
-    with open(path, "w") as f:
-        json.dump([p.sent, p.real, p.last], f)
+    args = argv[2:] if argv[1] == "copy" else map(float, argv[2:])
+    getattr(Pointer(argv[0]), argv[1])(*args)
 
 
 if __name__ == "__main__":
