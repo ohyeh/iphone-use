@@ -67,6 +67,31 @@ final class Screen: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         return data as Data
     }
 
+    /// Grayscale of the latest frame, width clamped, first row at the top.
+    func gray(maxWidth: Int = 375) -> (w: Int, h: Int, px: [UInt8])? {
+        guard let buffer = frame() else { return nil }
+        let image = CIImage(cvPixelBuffer: buffer)
+        let scale = min(1, Double(maxWidth) / image.extent.width)
+        let w = max(1, Int((image.extent.width * scale).rounded()))
+        let h = max(1, Int((image.extent.height * scale).rounded()))
+        let small = image.transformed(
+            by: CGAffineTransform(scaleX: CGFloat(w) / image.extent.width, y: CGFloat(h) / image.extent.height))
+        guard let cgImage = Self.context.createCGImage(small, from: small.extent) else { return nil }
+        var pixels = [UInt8](repeating: 0, count: w * h)
+        let drawn = pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard
+                let context = CGContext(
+                    data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            else { return false }
+            context.translateBy(x: 0, y: CGFloat(h))
+            context.scaleBy(x: 1, y: -1)
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return drawn ? (w, h, pixels) : nil
+    }
+
     /// Grayscale pixels of the latest frame at a small size, first row at the top.
     func thumbnail(width: Int, height: Int) -> [UInt8]? {
         guard let buffer = frame() else { return nil }

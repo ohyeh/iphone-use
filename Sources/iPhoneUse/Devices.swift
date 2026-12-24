@@ -164,10 +164,10 @@ final class Devices {
         let input = input(for: host)
         let a = (x: 0.3, y: 0.35)
         let b = (x: 0.7, y: 0.65)
-        input.move(x: a.x, y: a.y)
+        input.moveAbsolute(x: a.x, y: a.y)
         Thread.sleep(forTimeInterval: 0.6)
         let before = screens.map { $0.thumbnail(width: Self.thumbWidth, height: Self.thumbHeight) }
-        input.move(x: b.x, y: b.y)
+        input.moveAbsolute(x: b.x, y: b.y)
         Thread.sleep(forTimeInterval: 0.6)
         let after = screens.map { $0.thumbnail(width: Self.thumbWidth, height: Self.thumbHeight) }
 

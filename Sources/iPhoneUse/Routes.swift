@@ -66,14 +66,14 @@ enum Routes {
             switch (request.method, request.path) {
             case ("POST", "/tap"):
                 let (x, y) = try point(body, "x", "y", on: device)
-                input.tap(x: x, y: y, hold: (body["hold"] as? Double) ?? 0.08)
+                try input.tap(x: x, y: y, hold: (body["hold"] as? Double) ?? 0.08, screen: device.screen)
             case ("POST", "/swipe"):
                 let from = try point(body, "x1", "y1", on: device)
                 let to = try point(body, "x2", "y2", on: device)
-                input.swipe(from: from, to: to, duration: (body["duration"] as? Double) ?? 0.3)
+                try input.swipe(from: from, to: to, duration: (body["duration"] as? Double) ?? 0.3, screen: device.screen)
             case ("POST", "/move"):
                 let (x, y) = try point(body, "x", "y", on: device)
-                input.move(x: x, y: y)
+                try input.move(x: x, y: y, screen: device.screen)
             case ("POST", "/nudge"):
                 input.nudge(
                     dx: (body["dx"] as? Int) ?? 0, dy: (body["dy"] as? Int) ?? 0,
